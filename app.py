@@ -708,8 +708,8 @@ DASHBOARD_HTML = '''
         .m-row { display: flex; justify-content: space-between; margin-bottom: 16px; font-size: 0.95rem; }
         .m-label { color: var(--text-muted); }
         .m-val { font-family: var(--font-mono); font-size: 1.1rem; font-weight: 600; }
-        .conf-bar-bg { height: 8px; background: rgba(255,255,255,0.1); border-radius: 4px; margin-top: 20px; overflow: hidden; }
-        .conf-bar-fill { height: 100%; background: var(--brand-gradient); width: 0%; transition: width 1s cubic-bezier(0.16, 1, 0.3, 1); }
+
+
     </style>
 </head>
 <body>
@@ -857,8 +857,9 @@ DASHBOARD_HTML = '''
             <div class="modal-body">
                 <div class="m-row"><span class="m-label">Current Execution</span><span class="m-val" id="m-cur">--</span></div>
                 <div class="m-row"><span class="m-label">T+1 Projection</span><span class="m-val" id="m-pred">--</span></div>
-                <div class="m-row" style="margin-top:24px;"><span class="m-label">Model Confidence</span><span class="m-val" id="m-conf">--</span></div>
-                <div class="conf-bar-bg"><div class="conf-bar-fill" id="m-bar"></div></div>
+                <div class="m-row"><span class="m-label">Model MAE</span><span class="m-val" id="m-mae">--</span></div>
+                <div class="m-row"><span class="m-label">Previous close MAE</span><span class="m-val" id="m-baseline">--</span></div>
+                <div id="m-source" role="status"></div>
                 <div style="margin-top: 16px; font-size: 0.75rem; color: var(--text-muted); text-align: right;" id="m-engine">--</div>
             </div>
         </div>
@@ -951,12 +952,14 @@ DASHBOARD_HTML = '''
                 const p = document.getElementById('m-pred');
                 p.innerText = d.predicted_price.toFixed(2);
                 p.className = 'm-val ' + (d.predicted_price > d.current_price ? 'up' : 'down');
-                const conf = (d.confidence * 100).toFixed(1);
-                document.getElementById('m-conf').innerText = conf + '%';
-                document.getElementById('m-bar').style.width = '0%';
-                document.getElementById('m-engine').innerText = 'Engine: ' + d.model_used;
+                document.getElementById('m-mae').innerText = d.holdout_mae.toFixed(3);
+                document.getElementById('m-baseline').innerText = d.previous_close_mae.toFixed(3);
+                document.getElementById('m-source').innerText = d.synthetic
+                    ? 'Simulated prices only. This is a demo.'
+                    : 'Historical closing prices from Yahoo Finance';
+                document.getElementById('m-engine').innerText = d.model_used + ' · Mean absolute error over ' +
+                    d.holdout_count + ' held-out closes, in price units. Lower is better.';
                 document.getElementById('ai-modal').style.display = 'flex';
-                setTimeout(() => document.getElementById('m-bar').style.width = conf + '%', 50);
             }).catch(err => { btn.innerText = orig; alert('ML engine error: ' + err); });
         }
 
