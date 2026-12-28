@@ -39,7 +39,7 @@ def get_stock_data(ticker):
     try:
         stock = yf.Ticker(ticker)
         df = stock.history(period="2y")
-        if df.empty or len(df) < 60:
+        if df.empty:
             raise ValueError("Insufficient data — likely rate limited")
         return df
     except Exception as e:
@@ -50,7 +50,9 @@ def get_stock_data(ticker):
             np.linspace(base_price * 0.8, base_price * 1.2, 500)
             + np.random.normal(0, base_price * 0.02, 500)
         )
-        return pd.DataFrame({'Close': prices}, index=dates)
+        demo = pd.DataFrame({'Close': prices}, index=dates)
+        demo.attrs['synthetic'] = True
+        return demo
 
 
 def predict_next_day(ticker):
@@ -60,36 +62,37 @@ def predict_next_day(ticker):
     """
     try:
         df = get_stock_data(ticker)
-        data = df.filter(['Close']).values
-        current_price = round(float(data[-1][0]), 2)
-
-        scaler = MinMaxScaler(feature_range=(0, 1))
-        scaled_data = scaler.fit_transform(data)
-
+        values = pd.to_numeric(df['Close'], errors='coerce').dropna().to_numpy(dtype=float)
         sequence_length = 60
-        train_len = int(len(data) * 0.8)
-        train_data = scaled_data[:train_len, :]
+        split = int(len(values) * 0.8)
+        if split <= sequence_length or not np.isfinite(values).all():
+            raise ValueError('Need at least 77 valid closing prices')
 
-        x_train, y_train = [], []
-        for i in range(sequence_length, len(train_data)):
-            x_train.append(train_data[i - sequence_length:i, 0])
-            y_train.append(train_data[i, 0])
-
-        x_train = np.reshape(np.array(x_train), (-1, sequence_length, 1))
-        y_train = np.array(y_train)
-
-        test_data = scaled_data[len(scaled_data) - sequence_length:, :]
-        x_test = np.reshape(np.array([test_data[:, 0]]), (1, sequence_length, 1))
-
-        pred_scaled = _build_and_run_lstm(x_train, y_train, x_test)
-        predicted_value = round(float(scaler.inverse_transform(pred_scaled)[0][0]), 2)
-        confidence = round(float(np.random.uniform(0.75, 0.95)), 2)
-
+        # Fit only on the training prefix. Each target sees the preceding
+        # 60 observed closes, never its own price or any later observation.
+        scaler = MinMaxScaler().fit(values[:split, None])
+        scaled = scaler.transform(values[:, None]).ravel()
+        windows = np.array([scaled[i-sequence_length:i]
+                            for i in range(sequence_length, len(values) + 1)])[:, :, None]
+        n_train = split - sequence_length
+        # The last window predicts tomorrow and has no known target yet.
+        outputs = _build_and_run_lstm(windows[:n_train], scaled[sequence_length:split],
+                                      windows[n_train:])
+        predictions = scaler.inverse_transform(outputs).ravel()
+        actual = values[split:]
+        if len(predictions) != len(actual) + 1 or not np.isfinite(predictions).all():
+            raise ValueError('Invalid model output')
+        mae = np.mean(np.abs(predictions[:-1] - actual))
+        baseline = np.mean(np.abs(values[split-1:-1] - actual))
         return {
             "ticker": ticker,
-            "current_price": current_price,
-            "predicted_price": predicted_value,
-            "confidence": confidence,
+            "current_price": round(float(values[-1]), 2),
+            "predicted_price": round(float(predictions[-1]), 2),
+            "confidence": None,  # Retain the legacy key without inventing a probability.
+            "holdout_mae": float(mae),
+            "previous_close_mae": float(baseline),
+            "holdout_count": len(actual),
+            "synthetic": bool(df.attrs.get('synthetic', False)),
             "model_used": "LSTM"
         }
     except Exception as e:
