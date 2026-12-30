@@ -494,7 +494,7 @@ def predict_stock(ticker):
         return jsonify({'error': 'ML engine unavailable on this deployment.'}), 503
     except Exception as e:
         logger.error(f"Prediction error for {ticker}: {e}")
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': 'Forecast unavailable.'}), 500
 
 
 @app.route('/')
@@ -698,7 +698,10 @@ DASHBOARD_HTML = '''
         @keyframes flash-green { 0% { background-color: rgba(0, 255, 135, 0.2); } 100% { background-color: transparent; } }
         @keyframes flash-red { 0% { background-color: rgba(255, 51, 102, 0.2); } 100% { background-color: transparent; } }
         @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.4; } 100% { opacity: 1; } }
-        .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(10, 15, 28, 0.85); backdrop-filter: blur(8px); z-index: 1000; align-items: center; justify-content: center; }
+        .modal-overlay { background:transparent; color:inherit; border:0; padding:0; width:min(94vw,450px); max-height:90vh; overflow:auto; }
+        .modal-overlay::backdrop { background:rgba(10,15,28,.85); }
+        .modal-close { background:transparent; border:0; }
+        #m-status { overflow-wrap:anywhere; }
         .modal { background: #12192d; border: 1px solid var(--brand); border-radius: 16px; width: 100%; max-width: 450px; box-shadow: 0 20px 50px rgba(0,242,254,0.2); }
         .modal-head { padding: 20px; border-bottom: 1px solid var(--border-light); display: flex; justify-content: space-between; align-items: center; }
         .modal-title { font-weight: 700; font-size: 1.25rem; color: var(--brand); }
@@ -848,14 +851,15 @@ DASHBOARD_HTML = '''
         </div>
     </div>
 
-    <div class="modal-overlay" id="ai-modal">
+    <dialog id="ai-modal" aria-labelledby="m-title" class="modal-overlay">
         <div class="modal">
             <div class="modal-head">
                 <span class="modal-title" id="m-title">Matrix Analysis</span>
-                <span class="modal-close" onclick="closeModal()">&times;</span>
+                <button type="button" aria-label="Close forecast" class="modal-close" autofocus onclick="this.closest('dialog').close()">&times;</button>
             </div>
-            <div class="modal-body">
-                <div class="m-row"><span class="m-label">Current Execution</span><span class="m-val" id="m-cur">--</span></div>
+            <p id="m-status" role="status" style="padding:0 20px"></p>
+            <div class="modal-body" id="m-details" hidden>
+                <div class="m-row"><span class="m-label">Last close</span><span class="m-val" id="m-cur">--</span></div>
                 <div class="m-row"><span class="m-label">T+1 Projection</span><span class="m-val" id="m-pred">--</span></div>
                 <div class="m-row"><span class="m-label">Model MAE</span><span class="m-val" id="m-mae">--</span></div>
                 <div class="m-row"><span class="m-label">Previous close MAE</span><span class="m-val" id="m-baseline">--</span></div>
@@ -863,8 +867,9 @@ DASHBOARD_HTML = '''
                 <div style="margin-top: 16px; font-size: 0.75rem; color: var(--text-muted); text-align: right;" id="m-engine">--</div>
             </div>
         </div>
-    </div>
+    </dialog>
 
+    <script src="/static/forecast.js"></script>
     <script>
         let mainChart, exChart, sigChart;
         let curSym = 'RELIANCE';
@@ -940,30 +945,6 @@ DASHBOARD_HTML = '''
         function clickRow(sym) {
             if(curSym !== sym) { loadHist(sym); loadNewsFeed(sym); }
         }
-
-        function runInference(sym, e) {
-            e.stopPropagation();
-            const btn = e.target; const orig = btn.innerText; btn.innerText = 'WAIT...';
-            fetch(`/api/predict/${sym}`).then(r=>r.json()).then(d=>{
-                btn.innerText = orig;
-                if(d.error) return alert(d.error);
-                document.getElementById('m-title').innerText = `${sym} Matrix`;
-                document.getElementById('m-cur').innerText = d.current_price.toFixed(2);
-                const p = document.getElementById('m-pred');
-                p.innerText = d.predicted_price.toFixed(2);
-                p.className = 'm-val ' + (d.predicted_price > d.current_price ? 'up' : 'down');
-                document.getElementById('m-mae').innerText = d.holdout_mae.toFixed(3);
-                document.getElementById('m-baseline').innerText = d.previous_close_mae.toFixed(3);
-                document.getElementById('m-source').innerText = d.synthetic
-                    ? 'Simulated prices only. This is a demo.'
-                    : 'Historical closing prices from Yahoo Finance';
-                document.getElementById('m-engine').innerText = d.model_used + ' · Mean absolute error over ' +
-                    d.holdout_count + ' held-out closes, in price units. Lower is better.';
-                document.getElementById('ai-modal').style.display = 'flex';
-            }).catch(err => { btn.innerText = orig; alert('ML engine error: ' + err); });
-        }
-
-        function closeModal() { document.getElementById('ai-modal').style.display = 'none'; }
 
         function formatPx(val, ex) { return (ex==='NASDAQ (US)'?'$':'\u20b9') + parseFloat(val).toLocaleString('en-IN', {minimumFractionDigits:2, maximumFractionDigits:2}); }
 

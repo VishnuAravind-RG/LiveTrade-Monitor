@@ -195,6 +195,23 @@ python worker.py
 
 ---
 
+## Try the forecast comparison offline
+
+From the repository root with Node 20+ run `node --test forecast.test.cjs`.
+The dashboard code receives a synthetic fixture with errors of 1 and 1.5.
+Expect `Simulation only. Model MAE 0.500 lower than previous close across 20 held-out closes.`
+The tests also simulate a delayed reply after closing the dialog and an HTTP failure.
+
+With Python 3.11, NumPy, pandas and scikit-learn, run
+`python -m unittest test_prediction_pipeline` for the [evaluation protocol](FORECAST_EVALUATION.md).
+These checks stub history and model calls. The fallback uses seeded simulated prices.
+Live training remains stochastic.
+
+In the dashboard choose **Execute ML**. The dialog labels simulations and compares
+both errors in price units. Press Escape to stop waiting. The server may still finish
+its work. Close and retry if data is missing. Historical error does not quantify
+next-day uncertainty.
+
 ## ML Model
 
 The LSTM model in `ml_model.py` trains on 2 years of historical close prices per request:

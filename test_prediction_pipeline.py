@@ -39,10 +39,12 @@ class PredictionTests(unittest.TestCase):
         self.assertIsNone(ml_model.predict_next_day('TEST'))
         predict.assert_not_called()
 
-    @patch.object(ml_model.yf, 'Ticker', side_effect=OSError('offline'))
+    @patch.object(ml_model, '_history', side_effect=OSError('offline'))
     @patch.object(ml_model, '_build_and_run_lstm')
     def test_fallback_is_labeled(self, predict, ticker):
         predict.side_effect = lambda x, y, query: query[:, -1, :]
+        first = ml_model.get_stock_data("TEST")
+        np.testing.assert_array_equal(first.Close, ml_model.get_stock_data("TEST").Close)
         self.assertTrue(ml_model.predict_next_day('TEST')['synthetic'])
 
 

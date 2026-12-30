@@ -1,6 +1,5 @@
 import numpy as np
 import pandas as pd
-import yfinance as yf
 from sklearn.preprocessing import MinMaxScaler
 import os
 import datetime
@@ -35,10 +34,14 @@ def _build_and_run_lstm(x_train, y_train, x_test):
     return model.predict(x_test, verbose=0)
 
 
+def _history(ticker):
+    import yfinance as yf
+    return yf.Ticker(ticker).history(period="2y")
+
+
 def get_stock_data(ticker):
     try:
-        stock = yf.Ticker(ticker)
-        df = stock.history(period="2y")
+        df = _history(ticker)
         if df.empty:
             raise ValueError("Insufficient data — likely rate limited")
         return df
@@ -48,7 +51,7 @@ def get_stock_data(ticker):
         base_price = 1000 if 'USD' not in ticker else 50000
         prices = (
             np.linspace(base_price * 0.8, base_price * 1.2, 500)
-            + np.random.normal(0, base_price * 0.02, 500)
+            + np.random.default_rng(42).normal(0, base_price * 0.02, 500)
         )
         demo = pd.DataFrame({'Close': prices}, index=dates)
         demo.attrs['synthetic'] = True
